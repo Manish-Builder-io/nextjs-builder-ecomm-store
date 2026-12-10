@@ -191,8 +191,18 @@ async function loadModels() {
   } catch {
     // introspection off: fall back to the plain query
   }
-  const data = await graphql(`query Models { models${argStr} { ${fields.join(" ")} } }`);
-  const models = data.models ?? [];
+  let data;
+  try {
+    data = await graphql(`query Models { models${argStr} { ${fields.join(" ")} } }`);
+  } catch (err) {
+    // `kind` is declared non-nullable but some models have none, which fails the
+    // whole query ("Cannot return null for non-nullable field ModelType.kind").
+    if (!/non-nullable field ModelType\.kind/i.test(err.message)) throw err;
+    if (DEBUG) console.error(`\n  [debug] models query failed on kind; retrying without it`);
+    fields = fields.filter((f) => f !== "kind");
+    data = await graphql(`query Models { models${argStr} { ${fields.join(" ")} } }`);
+  }
+  const models = (data.models ?? []).map((m) => ({ kind: "-", ...m }));
   // Drop dupes by id in case the include-archived arg returns an overlapping set.
   const seen = new Set();
   return models.filter((m) => !seen.has(m.id) && seen.add(m.id));
